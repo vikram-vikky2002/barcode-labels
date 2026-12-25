@@ -1,0 +1,11 @@
+{
+  "name": "JNV Library Labels",
+  "short_name": "Labels",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#eef1f6",
+  "theme_color": "#14315c",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

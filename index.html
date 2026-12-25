@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#14315c">
+<title>Library Barcode Labels</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 18px/1.45 system-ui, Roboto, Arial, sans-serif; background: #eef1f6; color: #16202e; }
+  header { background: #14315c; color: #fff; padding: 18px 16px; text-align: center; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 2px 0 0; font-size: 14px; letter-spacing: 3px; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  .card { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 4px #0002; }
+  .pair { display: flex; gap: 12px; }
+  label { flex: 1; font-weight: 600; }
+  input { display: block; width: 100%; margin-top: 6px; padding: 12px; font-size: 24px; border: 2px solid #c5cddb; border-radius: 8px; }
+  button { display: block; width: 100%; padding: 15px; margin-top: 14px; font: 600 19px system-ui, sans-serif; border: 0; border-radius: 8px; background: #14315c; color: #fff; }
+  button.second { background: #e3e8f1; color: #14315c; }
+  button:disabled { opacity: .4; }
+  #info { margin: 12px 0 0; min-height: 1.45em; }
+  #info.bad { color: #a4161a; font-weight: 600; }
+  ol { margin: 8px 0 0; padding-left: 20px; font-size: 16px; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>JNV ALAPPUZHA</h1>
+  <p>LIBRARY LABELS</p>
+</header>
+<main>
+  <form class="card" id="form">
+    <div class="pair">
+      <label>From <input id="from" inputmode="numeric" autocomplete="off"></label>
+      <label>To <input id="to" inputmode="numeric" autocomplete="off"></label>
+    </div>
+    <p id="info"></p>
+    <button id="make">Make PDF</button>
+    <div id="result" hidden>
+      <button type="button" id="save">Save PDF</button>
+      <button type="button" id="share" class="second">Share / send to printer</button>
+    </div>
+  </form>
+  <div class="card">
+    <strong>When printing</strong>
+    <ol>
+      <li>Paper size: <b>A4</b></li>
+      <li>Scale: <b>Actual size</b> or <b>100%</b> (not "Fit to page")</li>
+      <li>Print one side only</li>
+    </ol>
+  </div>
+</main>
+
+<script>
+"use strict";
+// Same layout as labels.py: A4, 5 x 13 labels of 38.1 x 21.2 mm with dotted cut lines
+const SCHOOL = "JNV ALAPPUZHA", SUBTITLE = "LIBRARY";
+const MM = 72 / 25.4, PAGE_W = 210 * MM, PAGE_H = 297 * MM;
+const LABEL_W = 38.1, LABEL_H = 21.2, COLS = 5, ROWS = 13, PER_PAGE = COLS * ROWS;
+const LEFT = (210 - COLS * LABEL_W) / 2, TOP = (297 - ROWS * LABEL_H) / 2;
+const MODULE = 0.33, BAR_H = 9.0;
+const MAX_NUMBER = 999999, MAX_LABELS = 5000;
+
+const PATTERNS = `
+212222 222122 222221 121223 121322 131222 122213 122312 132212 221213
+221312 231212 112232 122132 122231 113222 123122 123221 223211 221132
+221231 213212 223112 312131 311222 321122 321221 312212 322112 322211
+212123 212321 232121 111323 131123 131321 112313 132113 132311 211313
+231113 231311 112133 112331 132131 113123 113321 133121 313121 211331
+231131 213113 213311 213131 311123 311321 331121 312113 312311 332111
+314111 221411 431111 111224 111422 121124 121421 141122 141221 112214
+112412 122114 122411 142112 142211 241211 221114 413111 241112 134111
+111242 121142 121241 114212 124112 124211 411212 421112 421211 212141
+214121 412121 111143 111341 131141 114113 114311 411113 411311 113141
+114131 311141 411131 211412 211214 211232 2331112`.trim().split(/\s+/);
+
+// Helvetica / Helvetica-Bold character widths (thousandths of the font size)
+const WIDTHS = {
+  F1: { " ": 278, ".": 278, A: 722, B: 722, C: 722, H: 722, I: 278, J: 556, L: 611,
+        N: 722, O: 778, P: 667, R: 722, U: 722, V: 667, Y: 667, Z: 611 },
+  F2: { A: 667, B: 667, I: 278, L: 556, R: 722, Y: 667 },
+};
+
+function code128(text) {
+  const n = text.length, pairs = from => {
+    const v = [];
+    for (let i = from; i < n; i += 2) v.push(Number(text.slice(i, i + 2)));
+    return v;
+  };
+  let values;
+  if (n >= 4 && n % 2 === 0) values = [105, ...pairs(0)];
+  else if (n >= 5) values = [104, text.charCodeAt(0) - 32, 99, ...pairs(1)];
+  else values = [104, ...[...text].map(c => c.charCodeAt(0) - 32)];
+  const check = values.reduce((sum, v, i) => sum + v * (i || 1), 0) % 103;
+  return [...values, check, 106].map(v => PATTERNS[v]).join("");
+}
+
+const textWidth = (s, font, size, spacing = 0) =>
+  [...s].reduce((w, c) => w + (WIDTHS[font][c] ?? 556), 0) * size / 1000 + spacing * (s.length - 1);
+
+const f = v => v.toFixed(3);
+const centred = (s, font, size, cx, y, spacing = 0) =>
+  `BT /${font} ${size} Tf ${spacing} Tc ${f(cx - textWidth(s, font, size, spacing) / 2)} ${f(y)} Td (${s}) Tj ET\n`;
+const rect = (x, y, w, h) => `${f(x)} ${f(y)} ${f(w)} ${f(h)} re f\n`;
+
+function label(number, col, row) {
+  const x0 = (LEFT + col * LABEL_W) * MM, top = PAGE_H - (TOP + row * LABEL_H) * MM;
+  const cx = x0 + LABEL_W * MM / 2, down = mm => top - mm * MM;
+  let out = "0 g\n";
+  out += centred(SCHOOL, "F1", 8, cx, down(4.1), 0.3);
+  out += centred(SUBTITLE, "F2", 4.6, cx, down(6.3), 1.4);
+  const half = textWidth(SUBTITLE, "F2", 4.6, 1.4) / 2 + 1.2 * MM;
+  const lineY = down(5.75), lineLen = 6 * MM;
+  out += rect(cx - half - lineLen, lineY, lineLen, 0.4);
+  out += rect(cx + half, lineY, lineLen, 0.4);
+
+  const widths = [...code128(String(number))].map(Number);
+  let x = cx - widths.reduce((a, b) => a + b) * MODULE * MM / 2;
+  widths.forEach((w, i) => {
+    if (i % 2 === 0) out += rect(x, down(7.1 + BAR_H), w * MODULE * MM, BAR_H * MM);
+    x += w * MODULE * MM;
+  });
+  return out + centred(`ACC. NO.  ${number}`, "F1", 8, cx, down(19.3), 0.3);
+}
+
+function cutLines() {
+  const x0 = LEFT * MM, x1 = (LEFT + COLS * LABEL_W) * MM;
+  const y0 = PAGE_H - TOP * MM, y1 = PAGE_H - (TOP + ROWS * LABEL_H) * MM;
+  let out = "q 0.6 w 1 J [0 2] 0 d 0 G\n";
+  for (let c = 0; c <= COLS; c++) {
+    const x = x0 + c * LABEL_W * MM;
+    out += `${f(x)} ${f(y0)} m ${f(x)} ${f(y1)} l S\n`;
+  }
+  for (let r = 0; r <= ROWS; r++) {
+    const y = y0 - r * LABEL_H * MM;
+    out += `${f(x0)} ${f(y)} m ${f(x1)} ${f(y)} l S\n`;
+  }
+  return out + "Q\n";
+}
+
+function pageContents(from, to) {
+  const pages = [];
+  for (let start = from; start <= to; start += PER_PAGE) {
+    let page = cutLines();
+    for (let i = 0; i < PER_PAGE && start + i <= to; i++)
+      page += label(start + i, i % COLS, Math.floor(i / COLS));
+    pages.push(page);
+  }
+  return pages;
+}
+
+// Everything is plain ASCII, so string length equals byte length
+function buildPdf(pages) {
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>", "",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  const kids = [];
+  for (const content of pages) {
+    const pageNo = objs.length + 1;
+    kids.push(`${pageNo} 0 R`);
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${f(PAGE_W)} ${f(PAGE_H)}] ` +
+              `/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${pageNo + 1} 0 R >>`);
+    objs.push(`<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+  }
+  objs[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.join(" ")}] >>`;
+
+  const parts = ["%PDF-1.6\n"], offsets = [];
+  let length = parts[0].length;
+  objs.forEach((body, i) => {
+    offsets.push(length);
+    const part = `${i + 1} 0 obj\n${body}\nendobj\n`;
+    parts.push(part);
+    length += part.length;
+  });
+  parts.push(`xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`,
+             ...offsets.map(o => `${String(o).padStart(10, "0")} 00000 n \n`),
+             `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${length}\n%%EOF\n`);
+  return new Blob(parts, { type: "application/pdf" });
+}
+
+// ---- screen ----
+const $ = id => document.getElementById(id);
+let file = null;
+
+// Returns [from, to], or null after telling the user what is wrong
+function readRange() {
+  const a = $("from").value.trim(), b = $("to").value.trim();
+  const from = Number(a), to = Number(b);
+  let problem = "";
+  if (!a || !b) problem = " ";
+  else if (!/^\d+$/.test(a) || !/^\d+$/.test(b)) problem = "Use digits only.";
+  else if (from < 1 || to > MAX_NUMBER) problem = `Numbers must be from 1 to ${MAX_NUMBER}.`;
+  else if (to < from) problem = "“To” must be the same as or bigger than “From”.";
+  else if (to - from + 1 > MAX_LABELS) problem = `Make at most ${MAX_LABELS} labels at a time.`;
+  const count = to - from + 1, sheets = Math.ceil(count / PER_PAGE);
+  $("info").textContent = problem ||
+    `${count} label${count > 1 ? "s" : ""} on ${sheets} A4 page${sheets > 1 ? "s" : ""}`;
+  $("info").className = problem.trim() ? "bad" : "";
+  $("make").disabled = !!problem;
+  return problem ? null : [from, to];
+}
+
+function changed() {
+  file = null;
+  $("result").hidden = true;
+  readRange();
+}
+
+// Remember where the last PDF ended, so the next one starts after it
+function lastMade() {
+  try { return Number(localStorage.getItem("lastTo")) || 13772; } catch { return 13772; }
+}
+
+$("from").value = lastMade() + 1;
+$("from").addEventListener("input", changed);
+$("to").addEventListener("input", changed);
+readRange();
+
+$("form").addEventListener("submit", event => {
+  event.preventDefault();
+  const range = readRange();
+  if (!range) return;
+  const [from, to] = range;
+  file = new File([buildPdf(pageContents(from, to))], `labels_${from}_to_${to}.pdf`,
+                  { type: "application/pdf" });
+  try { localStorage.setItem("lastTo", String(Math.max(to, lastMade()))); } catch {}
+  $("info").textContent = `Ready: ${file.name}`;
+  $("share").hidden = !navigator.canShare?.({ files: [file] });
+  $("result").hidden = false;
+});
+
+$("save").addEventListener("click", () => {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+});
+
+$("share").addEventListener("click", () => {
+  navigator.share({ files: [file] }).catch(() => {});
+});
+
+// Keeps the app working without internet once it has been opened from a website
+if ("serviceWorker" in navigator && location.protocol.startsWith("http"))
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>
